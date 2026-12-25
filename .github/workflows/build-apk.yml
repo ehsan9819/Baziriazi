@@ -5,6 +5,9 @@ on:
   push:
     branches: [ main, master ]
 
+permissions:
+  contents: write
+
 jobs:
   build-android:
     runs-on: ubuntu-latest
@@ -49,8 +52,16 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+      - name: Rename APK for Release
+        run: |
+          APK=$(find . -path "*/build/outputs/apk/debug/app-debug.apk" | head -n 1)
+          cp "$APK" "BaghAdad-v1.0.apk"
+
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
         with:
-          name: BaghAdad-debug-apk
-          path: '**/app/build/outputs/apk/debug/app-debug.apk'
+          tag_name: v1.0.${{ github.run_number }}
+          name: باغ اعداد v1.0.${{ github.run_number }}
+          body: فایل نصبی اندروید بازی آموزشی باغ اعداد (ریاضی کلاس اول)
+          files: BaghAdad-v1.0.apk
+          make_latest: true
