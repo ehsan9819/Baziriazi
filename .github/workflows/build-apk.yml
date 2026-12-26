@@ -1,4 +1,4 @@
-name: Build Bagh Adad APK
+name: Build Bagh Adad Release APK
 
 on:
   workflow_dispatch:
@@ -21,23 +21,28 @@ jobs:
             unzip -o BaghAdad_Android_Project.zip -d project
           fi
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: 22
 
-      - name: Set up Java 17
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
-      - name: Install Capacitor & build Android debug APK
+      - name: Install Capacitor & build signed Release APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           DIR="."
           [ -d "project" ] && DIR="project"
           cd "$DIR"
-          npm install
+          npm install --no-audit --no-fund
           npx cap add android || true
           npx cap sync android
           if [ -f "icon.png" ]; then
@@ -48,20 +53,45 @@ jobs:
               cp icon.png "android/app/src/main/res/$d/ic_launcher_foreground.png"
             done
           fi
+
+          # Prepare Release Keystore (uses GitHub Secrets if set, otherwise generates one for signing)
+          KS_PATH="$(pwd)/baghadad-release.jks"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KS_PATH"
+            KS_PASS="$KEYSTORE_PASSWORD"
+            ALIAS="$KEY_ALIAS"
+            K_PASS="$KEY_PASSWORD"
+          else
+            KS_PASS="BaghAdadRelease2026"
+            ALIAS="baghadad"
+            K_PASS="BaghAdadRelease2026"
+            keytool -genkeypair -v \
+              -keystore "$KS_PATH" \
+              -alias "$ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KS_PASS" -keypass "$K_PASS" \
+              -dname "CN=Ehsan Shamsi, OU=BaghAdad, O=EhsanShamsi, L=Tehran, ST=Tehran, C=IR"
+          fi
+
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease \
+            -Pandroid.injected.signing.store.file="$KS_PATH" \
+            -Pandroid.injected.signing.store.password="$KS_PASS" \
+            -Pandroid.injected.signing.key.alias="$ALIAS" \
+            -Pandroid.injected.signing.key.password="$K_PASS"
 
-      - name: Rename APK for Release
+      - name: Rename Release APK
         run: |
-          APK=$(find . -path "*/build/outputs/apk/debug/app-debug.apk" | head -n 1)
-          cp "$APK" "BaghAdad-v1.0.apk"
+          APK=$(find . -path "*/build/outputs/apk/release/*.apk" | head -n 1)
+          cp "$APK" "BaghAdad-v1.1-release.apk"
+          ls -lh BaghAdad-v1.1-release.apk
 
-      - name: Publish to GitHub Releases
+      - name: Publish Release APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: باغ اعداد v1.0.${{ github.run_number }}
-          body: فایل نصبی اندروید بازی آموزشی باغ اعداد (ریاضی کلاس اول)
-          files: BaghAdad-v1.0.apk
+          tag_name: v1.1.${{ github.run_number }}
+          name: باغ اعداد v1.1.${{ github.run_number }} (Release)
+          body: نسخه انتشار امضاشده (Release APK) بازی آموزشی باغ اعداد - مناسب برای مایکت و کافه‌بازار
+          files: BaghAdad-v1.1-release.apk
           make_latest: true
